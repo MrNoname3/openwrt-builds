@@ -13,27 +13,27 @@ set -euo pipefail
 
 HOST="${1:-tplink-router}"
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-OUTBASE="${2:-$PROJECT_DIR/firmware/router-backup}"
+OUTBASE="${2:-${PROJECT_DIR}/firmware/router-backup}"
 RUNS="${RUNS:-3}"
 
 # Dropbear up to 2017.75 offers only an ssh-rsa host key, which needs SHA-1
 # signatures that modern OpenSSL refuses; this scoped config re-enables them.
-SHA1CONF="$HOME/.ssh/openssl-allow-sha1.cnf"
-[ -f "$SHA1CONF" ] && export OPENSSL_CONF="$SHA1CONF"
+SHA1CONF="${HOME}/.ssh/openssl-allow-sha1.cnf"
+[[ -f "${SHA1CONF}" ]] && export OPENSSL_CONF="${SHA1CONF}"
 
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=10
      -o HostkeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa)
 
 ts="$(date +%Y%m%d-%H%M%S)"
-dest="$OUTBASE/$ts"
-mkdir -p "$dest"
+dest="${OUTBASE}/${ts}"
+mkdir -p "${dest}"
 
-echo "[*] Target: $HOST   ->   $dest   (RUNS=$RUNS)"
+echo "[*] Target: ${HOST}   ->   ${dest}   (RUNS=${RUNS})"
 
 # --- Connectivity + metadata --------------------------------------------------
 echo "[*] Reading partition map and device info ..."
 # shellcheck disable=SC2016 # the script runs on the router; it expands there
-"${SSH[@]}" "$HOST" '
+"${SSH[@]}" "${HOST}" '
     echo "### /proc/mtd"; cat /proc/mtd
     echo "### /etc/openwrt_release"; cat /etc/openwrt_release 2>/dev/null
     echo "### uname"; uname -a
@@ -44,84 +44,84 @@ echo "[*] Reading partition map and device info ..."
     for d in /sys/class/mtd/mtd*; do
         if [ -e "$d/offset" ]; then echo "$(basename "$d") $(cat "$d/offset") $(cat "$d/size")"; fi
     done
-' > "$dest/device-info.txt" 2>"$dest/ssh-err.txt" || true
+' > "${dest}/device-info.txt" 2>"${dest}/ssh-err.txt" || true
 
 # /proc/mtd lines: mtdN: <hexsize> <hexerase> "name"
-mapfile -t MTDS < <(grep -E '^mtd[0-9]+:' "$dest/device-info.txt")
-if [ "${#MTDS[@]}" -eq 0 ]; then
+mapfile -t MTDS < <(grep -E '^mtd[0-9]+:' "${dest}/device-info.txt")
+if [[ "${#MTDS[@]}" -eq 0 ]]; then
     echo "[!] Could not read /proc/mtd over SSH. ssh stderr:" >&2
-    cat "$dest/ssh-err.txt" >&2
-    echo "    Hint: does plain 'ssh $HOST uptime' work? Very old Dropbear also needs $SHA1CONF." >&2
+    cat "${dest}/ssh-err.txt" >&2
+    echo "    Hint: does plain 'ssh ${HOST} uptime' work? Very old Dropbear also needs ${SHA1CONF}." >&2
     exit 1
 fi
-rm -f "$dest/ssh-err.txt"
+rm -f "${dest}/ssh-err.txt"
 echo "[i] Partitions found:"; printf '    %s\n' "${MTDS[@]}"
 
 # Partition names double as file names, so anything unusual becomes '_'.
 idxs=(); names=()
 for line in "${MTDS[@]}"; do
-    idx="$(echo "$line" | sed -E 's/^mtd([0-9]+):.*/\1/')"
-    name="$(echo "$line" | sed -E 's/.*"([^"]*)".*/\1/')"
-    idxs+=("$idx"); names+=("${name//[^A-Za-z0-9._-]/_}")
+    idx="$(echo "${line}" | sed -E 's/^mtd([0-9]+):.*/\1/')"
+    name="$(echo "${line}" | sed -E 's/.*"([^"]*)".*/\1/')"
+    idxs+=("${idx}"); names+=("${name//[^A-Za-z0-9._-]/_}")
 done
 
 # --- Dump passes --------------------------------------------------------------
-for r in $(seq 1 "$RUNS"); do
-    rd="$dest/run$r"; mkdir -p "$rd"
-    echo "[*] Pass $r/$RUNS ..."
+for r in $(seq 1 "${RUNS}"); do
+    rd="${dest}/run${r}"; mkdir -p "${rd}"
+    echo "[*] Pass ${r}/${RUNS} ..."
     for k in "${!idxs[@]}"; do
-        i="${idxs[$k]}"; n="${names[$k]}"
-        out="$rd/mtd${i}_${n}.bin"
-        "${SSH[@]}" "$HOST" "cat /dev/mtd$i" > "$out"
-        printf '      mtd%s %-12s %8s bytes\n' "$i" "$n" "$(stat -c%s "$out")"
+        i="${idxs[${k}]}"; n="${names[${k}]}"
+        out="${rd}/mtd${i}_${n}.bin"
+        "${SSH[@]}" "${HOST}" "cat /dev/mtd${i}" > "${out}"
+        printf '      mtd%s %-12s %8s bytes\n' "${i}" "${n}" "$(stat -c%s "${out}")"
     done
-    ( cd "$rd" && sha256sum -- *.bin > SHA256SUMS )
+    ( cd "${rd}" && sha256sum -- *.bin > SHA256SUMS )
 done
 
 # --- Cross-check passes -------------------------------------------------------
-echo "[*] Comparing the $RUNS passes ..."
+echo "[*] Comparing the ${RUNS} passes ..."
 consistent=1
-for r in $(seq 2 "$RUNS"); do
-    if ! diff -q "$dest/run1/SHA256SUMS" "$dest/run$r/SHA256SUMS" >/dev/null; then
-        echo "[!] Pass $r differs from pass 1 — flash read NOT stable!"; consistent=0
+for r in $(seq 2 "${RUNS}"); do
+    if ! diff -q "${dest}/run1/SHA256SUMS" "${dest}/run${r}/SHA256SUMS" >/dev/null; then
+        echo "[!] Pass ${r} differs from pass 1 — flash read NOT stable!"; consistent=0
     fi
 done
 
-if [ "$consistent" -eq 1 ]; then
-    echo "[✓] All $RUNS passes identical. Keeping ONE canonical set."
-    mv "$dest"/run1/*.bin "$dest"/run1/SHA256SUMS "$dest"/
-    rm -rf "$dest"/run*
+if [[ "${consistent}" -eq 1 ]]; then
+    echo "[✓] All ${RUNS} passes identical. Keeping ONE canonical set."
+    mv "${dest}"/run1/*.bin "${dest}"/run1/SHA256SUMS "${dest}"/
+    rm -rf "${dest}"/run*
 
     # Rebuild the full-chip image by writing each partition at its sysfs offset;
     # overlapping partitions (firmware = kernel + rootfs) write identical bytes.
     chip=0
     declare -A OFF
     while read -r m off sz; do
-        OFF["$m"]="$off"
-        end=$(( off + sz )); [ "$end" -gt "$chip" ] && chip="$end"
-    done < <(sed -n '/^### mtd-geom/,$p' "$dest/device-info.txt" | grep -E '^mtd[0-9]+ ')
+        OFF["${m}"]="${off}"
+        end=$(( off + sz )); [[ "${end}" -gt "${chip}" ]] && chip="${end}"
+    done < <(sed -n '/^### mtd-geom/,$p' "${dest}/device-info.txt" | grep -E '^mtd[0-9]+ ')
 
-    if [ "$chip" -gt 0 ]; then
-        echo "[*] Reconstructing full-flash.bin ($chip bytes) from partition offsets ..."
-        truncate -s "$chip" "$dest/full-flash.bin"
+    if [[ "${chip}" -gt 0 ]]; then
+        echo "[*] Reconstructing full-flash.bin (${chip} bytes) from partition offsets ..."
+        truncate -s "${chip}" "${dest}/full-flash.bin"
         for k in "${!idxs[@]}"; do
-            i="${idxs[$k]}"; n="${names[$k]}"
-            off="${OFF[mtd$i]:-}"; [ -z "$off" ] && continue
-            f="$dest/mtd${i}_${n}.bin"
-            dd if="$f" of="$dest/full-flash.bin" bs=64k seek="$off" oflag=seek_bytes conv=notrunc status=none
+            i="${idxs[${k}]}"; n="${names[${k}]}"
+            off="${OFF[mtd${i}]:-}"; [[ -z "${off}" ]] && continue
+            f="${dest}/mtd${i}_${n}.bin"
+            dd if="${f}" of="${dest}/full-flash.bin" bs=64k seek="${off}" oflag=seek_bytes conv=notrunc status=none
         done
-        echo "[i] full-flash.bin: $(stat -c%s "$dest/full-flash.bin") bytes ($(( chip/1024/1024 )) MB)"
+        echo "[i] full-flash.bin: $(stat -c%s "${dest}/full-flash.bin") bytes ($(( chip/1024/1024 )) MB)"
     else
         echo "[!] No sysfs offsets — skipping full-flash.bin (per-partition dumps are complete)."
     fi
-    ( cd "$dest" && sha256sum -- *.bin > SHA256SUMS )
+    ( cd "${dest}" && sha256sum -- *.bin > SHA256SUMS )
 else
     echo "[!] Passes NOT identical — keeping all runs for inspection (nothing deleted)."
 fi
 
 echo
-echo "[✓] Backup at: $dest"
-ls -lh "$dest"
+echo "[✓] Backup at: ${dest}"
+ls -lh "${dest}"
 echo
 echo "IMPORTANT: u-boot (the MAC) and art (the WiFi calibration) are device-unique."
 echo "Keep this backup safe — the 16MB flash transplant needs both."

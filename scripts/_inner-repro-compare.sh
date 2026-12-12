@@ -11,12 +11,12 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 
 echo "[*] Comparing:"
-echo "    A: $A"
-echo "    B: $B"
+echo "    A: ${A}"
+echo "    B: ${B}"
 
 # 1. Kernel: carve the LZMA stream (after the 64-byte OKLI header at 0x2000),
 #    decompress, byte-compare. Must be identical.
-python3 - "$A" "$B" "$WORK" << 'EOF'
+python3 - "${A}" "${B}" "${WORK}" << 'EOF'
 import lzma, sys
 a_path, b_path, work = sys.argv[1:4]
 def parts(p):
@@ -37,45 +37,45 @@ open(f'{work}/b.sqfs', 'wb').write(b[bsq:])
 EOF
 
 # 2. Rootfs: extract both squashfs and diff the trees.
-unsquashfs -q -d "$WORK/a-root" "$WORK/a.sqfs" > /dev/null 2>&1 || true
-unsquashfs -q -d "$WORK/b-root" "$WORK/b.sqfs" > /dev/null 2>&1 || true
-if [ ! -d "$WORK/a-root" ] || [ ! -d "$WORK/b-root" ]; then echo "[!] unsquashfs failed"; exit 1; fi
+unsquashfs -q -d "${WORK}/a-root" "${WORK}/a.sqfs" > /dev/null 2>&1 || true
+unsquashfs -q -d "${WORK}/b-root" "${WORK}/b.sqfs" > /dev/null 2>&1 || true
+if [[ ! -d "${WORK}/a-root" ]] || [[ ! -d "${WORK}/b-root" ]]; then echo "[!] unsquashfs failed"; exit 1; fi
 
 # -q makes diff report EVERY differing file uniformly as "Files ... differ"
 # (without it, text files get inline line-diffs the parser below would miss).
-diff -rq --no-dereference "$WORK/a-root" "$WORK/b-root" > "$WORK/diff.txt" 2> /dev/null || true
-sed -nE 's/^(Binary files|Files) [^ ]*a-root\/([^ ]+) and .* differ$/\2/p' "$WORK/diff.txt" \
-    | sort > "$WORK/changed.txt"
-echo "[i] differing files: $(wc -l < "$WORK/changed.txt")"
+diff -rq --no-dereference "${WORK}/a-root" "${WORK}/b-root" > "${WORK}/diff.txt" 2> /dev/null || true
+sed -nE 's/^(Binary files|Files) [^ ]*a-root\/([^ ]+) and .* differ$/\2/p' "${WORK}/diff.txt" \
+    | sort > "${WORK}/changed.txt"
+echo "[i] differing files: $(wc -l < "${WORK}/changed.txt")"
 # Structural differences (files only in one tree) are never acceptable.
-if grep -q '^Only in' "$WORK/diff.txt"; then
-    echo "[!] FAIL: file set differs:"; grep '^Only in' "$WORK/diff.txt" | head; exit 1
+if grep -q '^Only in' "${WORK}/diff.txt"; then
+    echo "[!] FAIL: file set differs:"; grep '^Only in' "${WORK}/diff.txt" | head; exit 1
 fi
 
 # Only these two files may differ, and only in the ways checked here.
 fail=0
 while IFS= read -r f; do
-    case "$f" in
+    case "${f}" in
         lib/apk/db/installed)
             # Only checksum/size/datahash lines (C:/S:/Z:) may differ.
-            if diff "$WORK/a-root/$f" "$WORK/b-root/$f" | grep -E '^[<>]' \
+            if diff "${WORK}/a-root/${f}" "${WORK}/b-root/${f}" | grep -E '^[<>]' \
                | grep -vqE '^[<>] (C:|S:|Z:)'; then
-                echo "[!] FAIL: $f differs beyond C:/S:/Z: checksum lines"; fail=1
+                echo "[!] FAIL: ${f} differs beyond C:/S:/Z: checksum lines"; fail=1
             else
-                echo "[ok] $f: only C:/S:/Z: checksum lines differ (signature/timestamp cascade)"
+                echo "[ok] ${f}: only C:/S:/Z: checksum lines differ (signature/timestamp cascade)"
             fi
             ;;
         lib/apk/db/scripts.tar.gz)
-            echo "[ok] $f: differs (gzip MTIME; content cascade of the same residue)"
+            echo "[ok] ${f}: differs (gzip MTIME; content cascade of the same residue)"
             ;;
         *)
-            echo "[!] FAIL: unexpected difference in: $f"; fail=1
+            echo "[!] FAIL: unexpected difference in: ${f}"; fail=1
             ;;
     esac
-done < "$WORK/changed.txt"
+done < "${WORK}/changed.txt"
 
 echo
-if [ "$fail" = 0 ]; then
+if [[ "${fail}" = 0 ]]; then
     echo "[✓] PASS: images are reproducible (identical apart from the known apk database residue)"
 else
     echo "[✗] FAIL: differences beyond the known-benign residue -- investigate before trusting!"

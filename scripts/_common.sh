@@ -24,16 +24,16 @@ IMAGE="openwrt-builder"
 # Build IMAGE, or rebuild it when the Containerfile differs from the one it was
 # built from (its sha256 is recorded in an image label).
 ensure_image() {
-    local file="$PROJECT_DIR/Containerfile" want have old
-    want="$(sha256sum "$file" | cut -d' ' -f1)"
+    local file="${PROJECT_DIR}/Containerfile" want have old
+    want="$(sha256sum "${file}" | cut -d' ' -f1)"
     have="$(podman_run image inspect --format '{{index .Labels "containerfile.sha256"}}' \
-        "$IMAGE" 2>/dev/null || true)"
-    [ "$have" = "$want" ] && return 0
+        "${IMAGE}" 2>/dev/null || true)"
+    [[ "${have}" = "${want}" ]] && return 0
 
-    old="$(podman_run image inspect --format '{{.Id}}' "$IMAGE" 2>/dev/null || true)"
-    echo "[*] Building container image '$IMAGE' from Containerfile ..."
-    podman_run build --label "containerfile.sha256=$want" \
-        -t "$IMAGE" -f "$file" "$PROJECT_DIR"
+    old="$(podman_run image inspect --format '{{.Id}}' "${IMAGE}" 2>/dev/null || true)"
+    echo "[*] Building container image '${IMAGE}' from Containerfile ..."
+    podman_run build --label "containerfile.sha256=${want}" \
+        -t "${IMAGE}" -f "${file}" "${PROJECT_DIR}"
     # The previous build is left untagged; remove it unless a container uses it.
-    if [ -n "$old" ]; then podman_run rmi "$old" >/dev/null 2>&1 || true; fi
+    if [[ -n "${old}" ]]; then podman_run rmi "${old}" >/dev/null 2>&1 || true; fi
 }

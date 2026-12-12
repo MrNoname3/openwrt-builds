@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$0")/.."
 
 ENV_FILE=${1:-}
-if [ -z "$ENV_FILE" ]; then
+if [ -z "${ENV_FILE}" ]; then
     set -- ci/*.env
     if [ $# -ne 1 ]; then
         echo "multiple pin files, pick one: $*" >&2
@@ -19,8 +19,8 @@ fi
 
 # --- sync with origin first -------------------------------------------------
 BRANCH=$(git symbolic-ref --quiet --short HEAD || echo "(detached)")
-if [ "$BRANCH" != "master" ]; then
-    echo "on '$BRANCH', not master -- checkout master first" >&2
+if [ "${BRANCH}" != "master" ]; then
+    echo "on '${BRANCH}', not master -- checkout master first" >&2
     exit 1
 fi
 
@@ -40,21 +40,21 @@ if [ "$(git rev-parse HEAD)" != "$(git rev-parse origin/master)" ]; then
 fi
 
 # --- read the pin only now: before the fast-forward it is the previous one ---
-OPENWRT_TAG=$(sed -n 's/^OPENWRT_TAG=//p' "$ENV_FILE")
-DEVICE_NAME=$(sed -n 's/^DEVICE_NAME=//p' "$ENV_FILE")
-if [ -z "$OPENWRT_TAG" ] || [ -z "$DEVICE_NAME" ]; then
-    echo "OPENWRT_TAG/DEVICE_NAME missing from $ENV_FILE" >&2
+OPENWRT_TAG=$(sed -n 's/^OPENWRT_TAG=//p' "${ENV_FILE}")
+DEVICE_NAME=$(sed -n 's/^DEVICE_NAME=//p' "${ENV_FILE}")
+if [ -z "${OPENWRT_TAG}" ] || [ -z "${DEVICE_NAME}" ]; then
+    echo "OPENWRT_TAG/DEVICE_NAME missing from ${ENV_FILE}" >&2
     exit 1
 fi
 TAG="${OPENWRT_TAG}-${DEVICE_NAME}"
 
-if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
-    echo "tag $TAG already exists (on $(git rev-parse --short "$TAG")) -- nothing to do" >&2
+if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+    echo "tag ${TAG} already exists (on $(git rev-parse --short "${TAG}")) -- nothing to do" >&2
     exit 1
 fi
 
 # --- tag + push -------------------------------------------------------------
-echo "[*] tagging $(git rev-parse --short HEAD) as $TAG"
-git tag -a "$TAG" -m "OpenWrt $OPENWRT_TAG for $DEVICE_NAME"
-git push origin "$TAG"
-echo "pushed $TAG -- the mirror will forward it to GitHub, which builds + releases"
+echo "[*] tagging $(git rev-parse --short HEAD) as ${TAG}"
+git tag -a "${TAG}" -m "OpenWrt ${OPENWRT_TAG} for ${DEVICE_NAME}"
+git push origin "${TAG}"
+echo "pushed ${TAG} -- the mirror will forward it to GitHub, which builds + releases"
